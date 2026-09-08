@@ -129,6 +129,12 @@ function detectSubdomain(): string | null {
     if (sub && sub !== 'www' && sub !== 'agent' && sub !== 'api') return sub;
   }
 
+  // Staging/Temporary Production: trigrowtech.orbitle.trigrowtech.in
+  if (host.endsWith('.orbitle.trigrowtech.in')) {
+    const sub = host.replace(/\.orbitle\.trigrowtech\.in$/, '');
+    if (sub && sub !== 'www' && sub !== 'agent' && sub !== 'api') return sub;
+  }
+
   return null;
 }
 

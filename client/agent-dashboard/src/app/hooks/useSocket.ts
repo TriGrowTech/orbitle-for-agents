@@ -3,6 +3,7 @@ import { io, Socket } from 'socket.io-client';
 import { useDispatch } from 'react-redux';
 import { notificationApi } from '../api/notificationApi';
 import { leadsApi } from '../api/leadsApi';
+import { authApi } from '../api/authApi';
 
 const SOCKET_URL = (import.meta as any).env.VITE_API_BASE_URL
   ? (import.meta as any).env.VITE_API_BASE_URL.replace('/api', '')
@@ -44,6 +45,12 @@ export function useSocket(isAuthenticated: boolean) {
       if (data?.type === 'new_lead') {
         dispatch(leadsApi.util.invalidateTags(['Lead']));
       }
+    });
+
+    socket.on('agent_status_changed', (data) => {
+      console.log('[SOCKET] Agent active status changed:', data);
+      // Invalidate User cache immediately so dashboard reflects active / inactive state
+      dispatch(authApi.util.invalidateTags(['User']));
     });
 
     socket.on('disconnect', (reason) => {

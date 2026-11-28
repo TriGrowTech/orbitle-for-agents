@@ -15,7 +15,18 @@ const CallRequestSchema = new mongoose.Schema({
         type: String,
         trim: true
     },
+    preferredDate: {
+        type: Date
+    },
     preferredTime: {
+        type: String,
+        trim: true
+    },
+    timeSlot: {
+        type: String,
+        trim: true
+    },
+    notes: {
         type: String,
         trim: true
     },

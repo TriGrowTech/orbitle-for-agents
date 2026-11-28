@@ -3,7 +3,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 export interface Notification {
   _id: string;
   agentId: string | null;
-  type: 'offer' | 'trial_ending' | 'new_lead' | 'required_action' | 'support_resolution';
+  type: 'offer' | 'trial_ending' | 'new_lead' | 'required_action' | 'support_resolution' | 'payment_approved' | 'payment_rejected';
   title: string;
   message: string;
   isRead: boolean;
@@ -40,6 +40,13 @@ export const notificationApi = createApi({
       }),
       invalidatesTags: ['Notifications', 'UnreadCount'],
     }),
+    clearAllNotifications: builder.mutation<{ success: boolean; message: string }, void>({
+      query: () => ({
+        url: '/notifications/clear-all',
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Notifications', 'UnreadCount'],
+    }),
   }),
 });
 
@@ -48,4 +55,5 @@ export const {
   useGetUnreadCountQuery,
   useMarkAsReadMutation,
   useMarkAllAsReadMutation,
+  useClearAllNotificationsMutation,
 } = notificationApi;

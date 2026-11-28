@@ -12,7 +12,7 @@ export const sendNotification = async (req, res) => {
             return res.status(400).json({ success: false, message: 'type, title, and message are required' });
         }
 
-        const validTypes = ['offer', 'trial_ending', 'new_lead', 'required_action', 'support_resolution'];
+        const validTypes = ['offer', 'trial_ending', 'new_lead', 'required_action', 'support_resolution', 'payment_approved', 'payment_rejected'];
         if (!validTypes.includes(type)) {
             return res.status(400).json({ success: false, message: `Invalid type. Must be one of: ${validTypes.join(', ')}` });
         }
@@ -163,6 +163,26 @@ export const markAllAsRead = async (req, res) => {
         return res.status(200).json({ success: true, message: 'All notifications marked as read' });
     } catch (err) {
         console.error('[MARK ALL READ ERROR]', err);
+        return res.status(500).json({ success: false, message: 'Server Error' });
+    }
+};
+
+// ── Agent: Clear all notifications ───────────────────────────────────────────
+// DELETE /api/notifications/clear-all
+export const clearAllNotifications = async (req, res) => {
+    try {
+        const agentId = req.agent.id;
+
+        await Notification.deleteMany({
+            $or: [
+                { agentId: agentId },
+                { agentId: null }
+            ]
+        });
+
+        return res.status(200).json({ success: true, message: 'All notifications cleared' });
+    } catch (err) {
+        console.error('[CLEAR ALL NOTIFICATIONS ERROR]', err);
         return res.status(500).json({ success: false, message: 'Server Error' });
     }
 };

@@ -71,7 +71,7 @@ const agentSchema = new mongoose.Schema({
     // Subscription
     planType: {
         type: String,
-        enum: ['trial', '6_months', 'yearly', 'lifetime'],
+        enum: ['trial', 'monthly', '6_months', 'yearly', 'lifetime'],
         default: 'trial'
     },
     planExpiry: {
@@ -93,6 +93,40 @@ const agentSchema = new mongoose.Schema({
     isOnboarded: {
         type: Boolean,
         default: false
+    },
+    // KYC Verification
+    kyc: {
+        status: {
+            type: String,
+            enum: ['not_submitted', 'pending', 'approved', 'rejected'],
+            default: 'not_submitted'
+        },
+        submittedAt: Date,
+        reviewedAt: Date,
+        rejectedReason: {
+            type: String,
+            default: ''
+        },
+        pan: {
+            url: { type: String, default: '' },
+            fileName: { type: String, default: '' },
+            uploadedAt: Date
+        },
+        aadhar: {
+            url: { type: String, default: '' },
+            fileName: { type: String, default: '' },
+            uploadedAt: Date
+        },
+        gst: {
+            url: { type: String, default: '' },
+            fileName: { type: String, default: '' },
+            uploadedAt: Date
+        },
+        business: {
+            url: { type: String, default: '' },
+            fileName: { type: String, default: '' },
+            uploadedAt: Date
+        }
     },
     createdAt: {
         type: Date,

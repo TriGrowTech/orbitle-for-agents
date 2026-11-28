@@ -17,7 +17,7 @@ export const authApi = createApi({
       return headers;
     },
   }),
-  tagTypes: ['User'],
+  tagTypes: ['User', 'KYC', 'Payments'],
   endpoints: (builder) => ({
     getMe: builder.query<{ success: boolean; agent: any }, void>({
       query: () => '/auth/me',
@@ -70,6 +70,37 @@ export const authApi = createApi({
       }),
       invalidatesTags: ['User'],
     }),
+    getKycStatus: builder.query<{ success: boolean; kyc: any }, void>({
+      query: () => '/auth/kyc/status',
+      providesTags: ['KYC'],
+    }),
+    uploadKycDoc: builder.mutation<{ success: boolean; message: string; kyc: any }, FormData>({
+      query: (formData) => ({
+        url: '/auth/kyc/upload',
+        method: 'POST',
+        body: formData,
+      }),
+      invalidatesTags: ['KYC'],
+    }),
+    submitKyc: builder.mutation<{ success: boolean; message: string; kyc: any }, void>({
+      query: () => ({
+        url: '/auth/kyc/submit',
+        method: 'POST',
+      }),
+      invalidatesTags: ['KYC'],
+    }),
+    getMyPayments: builder.query<{ success: boolean; data: any[] }, void>({
+      query: () => '/auth/payments/my-requests',
+      providesTags: ['Payments'],
+    }),
+    submitPaymentProof: builder.mutation<{ success: boolean; message: string; paymentRequest: any }, { planType: string; utrNumber: string }>({
+      query: (body) => ({
+        url: '/auth/payments/submit',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Payments', 'User'],
+    }),
   }),
 });
 
@@ -81,5 +112,10 @@ export const {
   useUpdatePasswordMutation,
   useForgotPasswordMutation,
   useResetPasswordMutation,
-  useLogoutMutation 
+  useLogoutMutation,
+  useGetKycStatusQuery,
+  useUploadKycDocMutation,
+  useSubmitKycMutation,
+  useGetMyPaymentsQuery,
+  useSubmitPaymentProofMutation
 } = authApi;

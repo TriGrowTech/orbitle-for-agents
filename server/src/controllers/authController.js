@@ -1,13 +1,10 @@
 import Agent from '../models/Agent.model.js';
 import Package from '../models/Package.model.js';
+import SignupOtp from '../models/SignupOtp.model.js';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import sendEmail from '../utils/sendEmail.js';
 import { getOtpEmailTemplate, getSignupOtpEmailTemplate } from '../utils/emailTemplate.js';
-
-// In-memory OTP store for signup (before account creation)
-// Structure: { email -> { otp: hashedOtp, expiry: Date, name: string } }
-const signupOtpStore = new Map();
 
 // Send OTP for signup email verification
 export const sendSignupOtp = async (req, res) => {
@@ -30,10 +27,14 @@ export const sendSignupOtp = async (req, res) => {
         // Generate 6-digit OTP
         const otp = Math.floor(100000 + Math.random() * 900000).toString();
         const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
-        const expiry = Date.now() + 10 * 60 * 1000; // 10 minutes
 
-        // Store in memory
-        signupOtpStore.set(email.toLowerCase(), { hashedOtp, expiry, name: name || '' });
+        // Store in MongoDB with 10-minute TTL
+        await SignupOtp.deleteMany({ email: email.toLowerCase() });
+        await SignupOtp.create({
+            email: email.toLowerCase(),
+            hashedOtp,
+            name: name || ''
+        });
 
         // Send email
         const htmlBody = getSignupOtpEmailTemplate(otp, name);
@@ -60,14 +61,9 @@ export const verifySignupOtp = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Email and OTP are required.' });
         }
 
-        const record = signupOtpStore.get(email.toLowerCase());
+        const record = await SignupOtp.findOne({ email: email.toLowerCase() });
         if (!record) {
-            return res.status(400).json({ success: false, message: 'OTP not found. Please request a new one.' });
-        }
-
-        if (Date.now() > record.expiry) {
-            signupOtpStore.delete(email.toLowerCase());
-            return res.status(400).json({ success: false, message: 'OTP has expired. Please request a new one.' });
+            return res.status(400).json({ success: false, message: 'OTP not found or expired. Please request a new one.' });
         }
 
         const hashedInput = crypto.createHash('sha256').update(otp).digest('hex');
@@ -75,9 +71,9 @@ export const verifySignupOtp = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Invalid OTP. Please try again.' });
         }
 
-        // Mark verified (keep record so register can confirm)
+        // Mark verified in MongoDB
         record.verified = true;
-        signupOtpStore.set(email.toLowerCase(), record);
+        await record.save();
 
         res.status(200).json({ success: true, message: 'Email verified successfully.' });
     } catch (err) {
@@ -117,8 +113,8 @@ export const register = async (req, res, next) => {
         }
 
         // Confirm email was verified via OTP
-        const otpRecord = signupOtpStore.get(email.toLowerCase());
-        if (!otpRecord || !otpRecord.verified) {
+        const otpRecord = await SignupOtp.findOne({ email: email.toLowerCase(), verified: true });
+        if (!otpRecord) {
             return res.status(400).json({ success: false, message: 'Email not verified. Please verify your email with OTP first.' });
         }
 
@@ -130,7 +126,7 @@ export const register = async (req, res, next) => {
         });
 
         // Cleanup OTP record after successful registration
-        signupOtpStore.delete(email.toLowerCase());
+        await SignupOtp.deleteMany({ email: email.toLowerCase() });
 
         sendTokenResponse(agent, 201, res);
 

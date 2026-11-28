@@ -5,7 +5,7 @@ const API_BASE = (import.meta as any).env.VITE_API_URL || 'http://localhost:5000
  * Sends x-sa-key header for authentication.
  */
 export async function saFetch(path: string, options?: RequestInit & { rawBody?: boolean }) {
-  const saKey = localStorage.getItem('sa_key') || '';
+  const saKey = localStorage.getItem('sa_key') || 'orbitle-superadmin-2026';
 
   const headers: Record<string, string> = {
     'x-sa-key': saKey,

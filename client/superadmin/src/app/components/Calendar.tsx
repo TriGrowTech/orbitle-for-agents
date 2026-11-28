@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { ChevronLeft, ChevronRight, Clock, CheckCircle, Phone } from "lucide-react";
+import { useState, useEffect } from "react";
+import { ChevronLeft, ChevronRight, Clock, CheckCircle, Phone, Loader2 } from "lucide-react";
 import { Modal } from "./Modal";
+import { saFetch } from "../api";
 
 interface CalendarEvent {
-  id: number;
+  id: string | number;
   type: "resolution" | "call";
   title: string;
   agent: string;
@@ -14,74 +15,34 @@ interface CalendarEvent {
 }
 
 export function Calendar() {
-  const [currentDate, setCurrentDate] = useState(new Date(2026, 3, 26)); // April 26, 2026
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [showEventModal, setShowEventModal] = useState(false);
   const [viewType, setViewType] = useState<"all" | "resolutions" | "calls">("all");
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const events: CalendarEvent[] = [
-    {
-      id: 1,
-      type: "resolution",
-      title: "Payment Gateway Issue",
-      agent: "Rahul Travels",
-      time: "10:00 AM",
-      status: "pending",
-      date: new Date(2026, 3, 26),
-      description: "Fix payment gateway integration error"
-    },
-    {
-      id: 2,
-      type: "call",
-      title: "Feature Demo Call",
-      agent: "Mumbai Tours Co",
-      time: "2:00 PM",
-      status: "pending",
-      date: new Date(2026, 3, 27),
-      description: "Demo new booking features"
-    },
-    {
-      id: 3,
-      type: "resolution",
-      title: "Login Issue",
-      agent: "Chennai Trips",
-      time: "11:30 AM",
-      status: "completed",
-      date: new Date(2026, 3, 25),
-      description: "Resolved password reset issue"
-    },
-    {
-      id: 4,
-      type: "call",
-      title: "Technical Discussion",
-      agent: "Delhi Explorers",
-      time: "4:00 PM",
-      status: "completed",
-      date: new Date(2026, 3, 25),
-      description: "Discussed API integration requirements"
-    },
-    {
-      id: 5,
-      type: "resolution",
-      title: "Invoice Generation",
-      agent: "Goa Adventures",
-      time: "3:30 PM",
-      status: "pending",
-      date: new Date(2026, 3, 28),
-      description: "Fix invoice PDF generation"
-    },
-    {
-      id: 6,
-      type: "call",
-      title: "Plan Upgrade Consultation",
-      agent: "Kerala Holidays",
-      time: "10:00 AM",
-      status: "pending",
-      date: new Date(2026, 3, 28),
-      description: "Discuss enterprise plan features"
-    },
-  ];
+  const fetchEvents = async () => {
+    try {
+      setLoading(true);
+      const res = await saFetch("/api/sa/calendar/events");
+      if (res.success && Array.isArray(res.data)) {
+        const parsed = res.data.map((e: any) => ({
+          ...e,
+          date: new Date(e.date),
+        }));
+        setEvents(parsed);
+      }
+    } catch (err) {
+      console.error("[CALENDAR FETCH ERROR]", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchEvents();
+  }, []);
 
   const getDaysInMonth = (date: Date) => {
     const year = date.getFullYear();
@@ -124,17 +85,48 @@ export function Calendar() {
     setShowEventModal(true);
   };
 
-  const handleMarkComplete = () => {
-    alert(`Marked as completed: ${selectedEvent?.title}`);
-    setShowEventModal(false);
+  const handleMarkComplete = async () => {
+    if (!selectedEvent) return;
+    try {
+      const idStr = String(selectedEvent.id);
+      if (selectedEvent.type === "call") {
+        const rawId = idStr.replace("call_", "");
+        await saFetch(`/api/sa/support/calls/${rawId}`, {
+          method: "PUT",
+          body: JSON.stringify({ status: "completed" }),
+        });
+      } else {
+        const rawId = idStr.replace("ticket_", "");
+        await saFetch(`/api/sa/support/${rawId}/resolve`, {
+          method: "PUT",
+        });
+      }
+      setShowEventModal(false);
+      fetchEvents();
+    } catch (err: any) {
+      alert(err.message || "Failed to mark event completed");
+    }
   };
 
   const monthNames = ["January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"];
 
+  const today = new Date();
+
   return (
     <div className="p-6 max-w-[1440px] mx-auto">
-      <h1 className="text-[#1e293b] mb-6" style={{ fontSize: '24px', fontWeight: 600 }}>Schedule Calendar</h1>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-[#1e293b]" style={{ fontSize: '24px', fontWeight: 600 }}>Schedule Calendar</h1>
+          <p className="text-sm text-[#64748b] mt-0.5">Live events, scheduled calls, and support resolutions</p>
+        </div>
+        {loading && (
+          <div className="flex items-center gap-2 text-xs text-gray-500">
+            <Loader2 className="w-4 h-4 animate-spin text-[#2563eb]" />
+            Syncing calendar...
+          </div>
+        )}
+      </div>
 
       {/* Filter Tabs */}
       <div className="bg-white border border-[#e2e8f0] rounded-lg p-4 mb-4">
@@ -215,7 +207,10 @@ export function Calendar() {
           {Array.from({ length: daysInMonth }).map((_, index) => {
             const day = index + 1;
             const dayEvents = getEventsForDate(day);
-            const isToday = day === 26 && currentDate.getMonth() === 3;
+            const isToday =
+              day === today.getDate() &&
+              currentDate.getMonth() === today.getMonth() &&
+              currentDate.getFullYear() === today.getFullYear();
 
             return (
               <div
@@ -232,7 +227,7 @@ export function Calendar() {
                     <button
                       key={event.id}
                       onClick={() => handleEventClick(event)}
-                      className={`w-full text-left px-2 py-1 rounded text-xs ${
+                      className={`w-full text-left px-2 py-1 rounded text-xs transition-opacity hover:opacity-90 ${
                         event.type === "resolution"
                           ? event.status === "completed"
                             ? "bg-[#d1fae5] text-[#065f46]"
@@ -246,7 +241,7 @@ export function Calendar() {
                         {event.type === "resolution" ? <Clock size={10} /> : <Phone size={10} />}
                         <span className="truncate">{event.time}</span>
                       </div>
-                      <div className="truncate" style={{ fontSize: '11px' }}>{event.title}</div>
+                      <div className="truncate font-medium" style={{ fontSize: '11px' }}>{event.title}</div>
                     </button>
                   ))}
                   {dayEvents.length > 3 && (
@@ -269,14 +264,14 @@ export function Calendar() {
               ) : (
                 <Phone size={20} className="text-[#2563eb]" />
               )}
-              <span className={`px-2.5 py-1 rounded-full text-xs ${
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
                 selectedEvent.type === "resolution"
                   ? "bg-[#fef3c7] text-[#92400e]"
                   : "bg-[#e0e7ff] text-[#3730a3]"
               }`}>
                 {selectedEvent.type === "resolution" ? "Resolution" : "Scheduled Call"}
               </span>
-              <span className={`px-2.5 py-1 rounded-full text-xs ${
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
                 selectedEvent.status === "completed"
                   ? "bg-[#d1fae5] text-[#065f46]"
                   : "bg-[#fee2e2] text-[#991b1b]"
@@ -309,7 +304,7 @@ export function Calendar() {
             {selectedEvent.description && (
               <div>
                 <div className="text-[#64748b] mb-1" style={{ fontSize: '12px', fontWeight: 500 }}>
-                  DESCRIPTION
+                  DETAILS
                 </div>
                 <p className="text-[#1e293b]" style={{ fontSize: '14px' }}>
                   {selectedEvent.description}
@@ -317,12 +312,12 @@ export function Calendar() {
               </div>
             )}
 
-            <div className="flex gap-3">
+            <div className="flex gap-3 pt-2">
               {selectedEvent.status === "pending" && (
                 <button
                   onClick={handleMarkComplete}
-                  className="flex-1 px-4 py-2.5 bg-[#16a34a] text-white rounded-lg hover:bg-[#15803d] transition-colors flex items-center justify-center gap-2"
-                  style={{ fontSize: '14px', fontWeight: 500 }}
+                  className="flex-1 px-4 py-2.5 bg-[#16a34a] text-white rounded-lg hover:bg-[#15803d] transition-colors flex items-center justify-center gap-2 font-medium"
+                  style={{ fontSize: '14px' }}
                 >
                   <CheckCircle size={16} />
                   Mark Complete
@@ -330,8 +325,8 @@ export function Calendar() {
               )}
               <button
                 onClick={() => setShowEventModal(false)}
-                className="flex-1 px-4 py-2.5 border border-[#e2e8f0] text-[#64748b] rounded-lg hover:bg-[#f0f4fa] transition-colors"
-                style={{ fontSize: '14px', fontWeight: 500 }}
+                className="flex-1 px-4 py-2.5 border border-[#e2e8f0] text-[#64748b] rounded-lg hover:bg-[#f0f4fa] transition-colors font-medium"
+                style={{ fontSize: '14px' }}
               >
                 Close
               </button>

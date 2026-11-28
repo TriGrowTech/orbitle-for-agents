@@ -21,34 +21,34 @@ export function PricingPlans() {
       name: "Monthly",
       duration: "1 Month",
       price: "₹499",
-      features: ["Unlimited bookings", "Priority support", "Custom branding", "Advanced analytics"],
+      features: ["Full travel marketplace access", "Standard analytics", "Email support", "Direct UPI payments"],
       isActive: true,
       createdDate: "Jan 1, 2026"
     },
     {
       id: 2,
-      name: "Half-Yearly",
+      name: "6 Months Pro",
       duration: "6 Months",
-      price: "₹3,999",
-      features: ["All Monthly features", "10% discount", "Free website setup"],
+      price: "₹2,499",
+      features: ["All Monthly features", "Custom branding", "Priority lead routing", "Free website setup"],
       isActive: true,
       createdDate: "Jan 1, 2026"
     },
     {
       id: 3,
-      name: "Annual",
+      name: "Yearly Pro",
       duration: "12 Months",
-      price: "₹9,999",
-      features: ["All Quarterly features", "20% discount", "Dedicated account manager", "API access"],
+      price: "₹3,999",
+      features: ["All 6 Months features", "Zero marketplace commission", "Dedicated account manager", "Custom domain support"],
       isActive: true,
       createdDate: "Jan 1, 2026"
     },
     {
       id: 4,
-      name: "Lifetime",
+      name: "Lifetime Access",
       duration: "Lifetime",
       price: "₹14,999",
-      features: ["All Quarterly features", "20% discount", "Dedicated account manager", "API access"],
+      features: ["All Yearly features", "Lifetime updates included", "VIP concierge support", "Priority beta features"],
       isActive: true,
       createdDate: "Jan 1, 2026"
     },

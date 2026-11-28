@@ -1,16 +1,40 @@
 import { useState, useEffect, useRef } from 'react';
-import { User, Shield, CreditCard, Clock, Activity, Settings, TrendingUp, Package, CheckCircle, FileText, UploadCloud, Loader2, Globe, ExternalLink } from 'lucide-react';
+import { useSearchParams, useNavigate } from 'react-router';
+import { User, Shield, CreditCard, Clock, Activity, Settings, TrendingUp, Package, CheckCircle, FileText, UploadCloud, Loader2, Globe, ExternalLink, AlertCircle, XCircle, Receipt, ArrowRight } from 'lucide-react';
 import { Input } from "../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { toast } from 'sonner';
-import { useGetMeQuery, useUpdateProfileMutation, useUpdatePasswordMutation, useForgotPasswordMutation, useResetPasswordMutation, useCompleteOnboardingMutation, useCheckSubdomainQuery } from '../api/authApi';
+import { useGetMeQuery, useGetMyPaymentsQuery, useUpdateProfileMutation, useUpdatePasswordMutation, useForgotPasswordMutation, useResetPasswordMutation, useCompleteOnboardingMutation, useCheckSubdomainQuery, useGetKycStatusQuery, useUploadKycDocMutation, useSubmitKycMutation } from '../api/authApi';
 
 export function Profile() {
-  const [activeTab, setActiveTab] = useState('Agent Details');
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const tabParam = searchParams.get('tab');
+  const initialTab = (tabParam === 'purchases' || tabParam === 'billing' || tabParam === 'purchase-history')
+    ? 'Purchase History'
+    : tabParam === 'kyc'
+    ? 'Verification & KYC'
+    : 'Agent Details';
+
+  const [activeTab, setActiveTab] = useState(initialTab);
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'purchases' || tab === 'billing' || tab === 'purchase-history') {
+      setActiveTab('Purchase History');
+    } else if (tab === 'kyc') {
+      setActiveTab('Verification & KYC');
+    }
+  }, [searchParams]);
 
   // Fetch agent details
   const { data, isLoading } = useGetMeQuery();
   const agent = data?.agent;
+
+  // Real payment requests ledger
+  const { data: paymentsRes } = useGetMyPaymentsQuery(undefined, { pollingInterval: 4000 });
+  const myPayments = paymentsRes?.data || [];
 
   // Mutations
   const [updateProfile, { isLoading: isUpdatingProfile }] = useUpdateProfileMutation();
@@ -18,6 +42,45 @@ export function Profile() {
   const [forgotPassword, { isLoading: isForgotLoading }] = useForgotPasswordMutation();
   const [resetPassword, { isLoading: isResettingPassword }] = useResetPasswordMutation();
   const [completeOnboarding, { isLoading: isSavingSubdomain }] = useCompleteOnboardingMutation();
+
+  // KYC Verification state
+  const { data: kycRes, isLoading: isKycLoading } = useGetKycStatusQuery();
+  const kyc = kycRes?.kyc || { status: 'not_submitted' };
+  const [uploadKycDoc, { isLoading: isUploadingKyc }] = useUploadKycDocMutation();
+  const [submitKyc, { isLoading: isSubmittingKyc }] = useSubmitKycMutation();
+  const [selectedDocType, setSelectedDocType] = useState('gst');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleKycFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('File size exceeds 10MB limit.');
+      return;
+    }
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('docType', selectedDocType);
+
+      const res = await uploadKycDoc(formData).unwrap();
+      toast.success(res.message || 'Document uploaded successfully!');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    } catch (err: any) {
+      toast.error(err?.data?.message || err?.message || 'Failed to upload document');
+    }
+  };
+
+  const handleKycSubmit = async () => {
+    try {
+      const res = await submitKyc().unwrap();
+      toast.success(res.message || 'KYC submitted successfully for review!');
+    } catch (err: any) {
+      toast.error(err?.data?.message || err?.message || 'Failed to submit KYC');
+    }
+  };
 
   // Subdomain state
   const [subdomainInput, setSubdomainInput] = useState('');
@@ -446,6 +509,7 @@ export function Profile() {
           (() => {
             const isTrial = agent.planType === 'trial' || !agent.planType;
             let planName = isTrial ? 'Free Trial Plan' : 'Active Plan';
+            if (agent.planType === 'monthly') planName = 'Monthly Pro Plan';
             if (agent.planType === '6_months') planName = '6 Months Pro Plan';
             if (agent.planType === 'yearly') planName = 'Yearly Pro Plan';
             if (agent.planType === 'lifetime') planName = 'Lifetime Super Plan';
@@ -454,167 +518,350 @@ export function Profile() {
             if (isTrial) expiryDate = agent.trialEndsAt || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
             
             const formattedExpiry = new Date(expiryDate || Date.now()).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' });
-            const totalSpent = agent.totalSpent || 0;
             
-            const invoices: any[] = isTrial && totalSpent === 0 ? [] : [
-               // If there were real invoices they'd be populated here. Showing empty for trial.
-            ];
+            // Calculate total real spent from approved payments, with fallback to agent record
+            const approvedSpent = myPayments
+              .filter((p: any) => p.status === 'approved')
+              .reduce((acc: number, p: any) => acc + (p.amount || 0), 0);
+            const totalSpent = approvedSpent > 0 ? approvedSpent : (agent.totalSpent || 0);
+
+            const planDisplayNames: Record<string, string> = {
+              'trial': 'Free Trial (7 Days)',
+              'monthly': 'Monthly Plan',
+              '6_months': '6 Months Plan',
+              'yearly': 'Yearly Plan',
+              'lifetime': 'Lifetime Access',
+            };
 
             return (
-          <div className="space-y-6">
-            <div className="bg-gradient-to-br from-blue-600 to-purple-600 rounded-2xl shadow-lg p-6 sm:p-8 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
-              <div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-semibold backdrop-blur-md mb-4 border border-white/20">
-                  <Activity className="w-3.5 h-3.5" /> {isTrial ? 'Trial Active' : 'Active Subscription'}
-                </span>
-                <h2 className="text-3xl font-bold mb-1">{planName}</h2>
-                <div className="flex items-center gap-2 text-blue-100 text-sm">
-                  <Clock className="w-4 h-4" /> {isTrial ? 'Trial ends on:' : 'Next billing date:'} {formattedExpiry}
+              <div className="space-y-6">
+                {/* Plan Overview Hero Banner */}
+                <div className="bg-gradient-to-br from-blue-600 to-purple-600 rounded-2xl shadow-lg p-6 sm:p-8 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-semibold backdrop-blur-md mb-4 border border-white/20">
+                      <Activity className="w-3.5 h-3.5" /> {isTrial ? 'Trial Active' : 'Active Subscription'}
+                    </span>
+                    <h2 className="text-3xl font-bold mb-1">{planName}</h2>
+                    <div className="flex items-center gap-2 text-blue-100 text-sm">
+                      <Clock className="w-4 h-4" /> {isTrial ? 'Trial ends on:' : 'Plan active until:'} {formattedExpiry}
+                    </div>
+                  </div>
+                  
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
+                    <div className="bg-white/10 rounded-xl p-4 border border-white/20 backdrop-blur-md min-w-[160px] text-center sm:text-left">
+                      <p className="text-blue-100 text-xs font-semibold tracking-wide uppercase mb-1">Total Spent</p>
+                      <div className="text-3xl font-bold flex items-end justify-center sm:justify-start gap-1">
+                        <span className="text-xl opacity-80">₹</span>{totalSpent.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    
+                    <button
+                      onClick={() => navigate('/pricing')}
+                      className="px-5 py-3 bg-white text-purple-700 font-semibold rounded-xl hover:bg-blue-50 transition-colors shadow-md flex items-center justify-center gap-2 text-sm"
+                    >
+                      <span>Upgrade Plan</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <div className="bg-white/10 rounded-xl p-4 border border-white/20 backdrop-blur-md min-w-[180px]">
-                <p className="text-blue-100 text-xs font-semibold tracking-wide uppercase mb-1">Total Spent</p>
-                <div className="text-3xl font-bold flex items-end gap-1">
-                  <span className="text-xl opacity-80">₹</span>{totalSpent.toLocaleString('en-IN')}
-                </div>
-              </div>
-            </div>
 
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="p-6 border-b border-gray-100 flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900">Billing History</h3>
-                  <p className="text-xs text-gray-500 mt-1">View and download your invoices</p>
+                {/* Real Payment & Verification History Table */}
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                  <div className="p-6 border-b border-gray-100 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+                        <Receipt className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Payment History & Verification Requests</h3>
+                        <p className="text-xs text-gray-500 mt-0.5">Real-time status of all manual UPI payments and subscriptions</p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-semibold px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg">
+                      {myPayments.length} {myPayments.length === 1 ? 'Record' : 'Records'}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-gray-50 text-gray-500 font-medium text-xs uppercase">
+                        <tr>
+                          <th className="px-6 py-4">Date & Time</th>
+                          <th className="px-6 py-4">Plan</th>
+                          <th className="px-6 py-4">Amount</th>
+                          <th className="px-6 py-4">UTR / Reference</th>
+                          <th className="px-6 py-4">Verification Status</th>
+                          <th className="px-6 py-4">Admin Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {myPayments.length > 0 ? (
+                          myPayments.map((p: any) => {
+                            const statusColors: Record<string, { bg: string; text: string; label: string; icon: any }> = {
+                              pending: { bg: 'bg-amber-100 border-amber-200 text-amber-800', text: 'text-amber-800', label: 'Under Review', icon: Clock },
+                              approved: { bg: 'bg-green-100 border-green-200 text-green-800', text: 'text-green-800', label: 'Approved & Active', icon: CheckCircle },
+                              rejected: { bg: 'bg-red-100 border-red-200 text-red-800', text: 'text-red-800', label: 'Rejected', icon: AlertCircle },
+                            };
+                            const currentStatus = statusColors[p.status] || { bg: 'bg-gray-100 border-gray-200 text-gray-700', label: p.status, icon: Clock };
+                            const StatusIcon = currentStatus.icon;
+
+                            return (
+                              <tr key={p._id || p.utrNumber} className="hover:bg-gray-50/50 transition-colors">
+                                <td className="px-6 py-4 text-gray-600 text-xs font-medium whitespace-nowrap">
+                                  {new Date(p.createdAt).toLocaleString('en-US', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </td>
+                                <td className="px-6 py-4 font-semibold text-gray-900 whitespace-nowrap">
+                                  {planDisplayNames[p.planType] || p.planType}
+                                </td>
+                                <td className="px-6 py-4 font-mono font-bold text-gray-900 whitespace-nowrap">
+                                  ₹{p.amount?.toLocaleString('en-IN')}
+                                </td>
+                                <td className="px-6 py-4 font-mono text-xs text-gray-700 whitespace-nowrap">
+                                  <span className="bg-gray-100 px-2 py-1 rounded border border-gray-200 font-bold">
+                                    {p.utrNumber}
+                                  </span>
+                                </td>
+                                <td className="px-6 py-4 whitespace-nowrap">
+                                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${currentStatus.bg}`}>
+                                    <StatusIcon className="w-3.5 h-3.5" />
+                                    {currentStatus.label}
+                                  </span>
+                                </td>
+                                <td className="px-6 py-4 text-xs text-gray-600 max-w-xs truncate">
+                                  {p.status === 'rejected' ? (
+                                    <span className="text-red-600 font-medium">{p.rejectionReason || 'UTR not verified'}</span>
+                                  ) : p.status === 'approved' ? (
+                                    <span className="text-green-600 font-medium">Verified by SuperAdmin</span>
+                                  ) : (
+                                    <span className="text-gray-400 italic">Pending verification queue</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        ) : (
+                          <tr>
+                            <td colSpan={6} className="px-6 py-12 text-center">
+                              <div className="max-w-sm mx-auto flex flex-col items-center">
+                                <div className="w-12 h-12 bg-gray-100 text-gray-400 rounded-full flex items-center justify-center mb-3">
+                                  <Receipt className="w-6 h-6" />
+                                </div>
+                                <p className="text-gray-900 font-semibold mb-1">No payment requests yet</p>
+                                <p className="text-xs text-gray-500 mb-4">When you upgrade or submit a UPI payment proof, it will appear here with live verification status.</p>
+                                <button
+                                  onClick={() => navigate('/pricing')}
+                                  className="px-4 py-2 bg-gradient-to-r from-blue-600 to-purple-600 text-white text-xs font-semibold rounded-xl hover:shadow-md transition-all flex items-center gap-1.5"
+                                >
+                                  <span>View Plans & Pricing</span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-                <button className="flex items-center gap-2 px-4 py-2 bg-gray-50 border border-gray-200 text-gray-700 font-medium text-sm rounded-lg hover:bg-gray-100 transition-colors">
-                  <Settings className="w-4 h-4" /> Manage Billing
-                </button>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-gray-50 text-gray-500 font-medium text-xs uppercase">
-                    <tr>
-                      <th className="px-6 py-4">Invoice</th>
-                      <th className="px-6 py-4">Date</th>
-                      <th className="px-6 py-4">Amount</th>
-                      <th className="px-6 py-4">Status</th>
-                      <th className="px-6 py-4 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {invoices.length > 0 ? invoices.map((inv: any) => (
-                      <tr key={inv.id} className="hover:bg-gray-50/50 transition-colors">
-                        <td className="px-6 py-4">
-                          <div className="font-medium text-gray-900">{inv.id}</div>
-                          <div className="text-xs text-gray-500 mt-0.5">{inv.plan}</div>
-                        </td>
-                        <td className="px-6 py-4 text-gray-600">{inv.date}</td>
-                        <td className="px-6 py-4 font-medium text-gray-900">{inv.amount}</td>
-                        <td className="px-6 py-4">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-green-50 text-green-700 ring-1 ring-green-600/20">
-                            Paid
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          <button className="text-blue-600 font-medium hover:text-blue-800 transition-colors text-sm">
-                            Download PDF
-                          </button>
-                        </td>
-                      </tr>
-                    )) : (
-                      <tr>
-                        <td colSpan={5} className="px-6 py-8 text-center text-gray-500">
-                           No billing history yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
             );
           })()
         )}
 
         {activeTab === 'Verification & KYC' && (
           <div className="space-y-6">
-            <div className="bg-gradient-to-r from-green-600 to-emerald-600 rounded-2xl shadow-lg p-6 sm:p-8 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
-              <div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-semibold backdrop-blur-md mb-4 border border-white/20">
-                  <Shield className="w-3.5 h-3.5" /> Verified Global Agent
-                </span>
-                <h2 className="text-3xl font-bold mb-1">Your Account is Verified</h2>
-                <div className="flex items-center gap-2 text-green-100 text-sm">
-                  <CheckCircle className="w-4 h-4" /> This badge is displayed on your public travel website.
+            {/* Status Header Banner */}
+            {kyc.status === 'approved' && (
+              <div className="bg-gradient-to-r from-green-600 to-emerald-600 rounded-2xl shadow-lg p-6 sm:p-8 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-semibold backdrop-blur-md mb-4 border border-white/20">
+                    <Shield className="w-3.5 h-3.5" /> Verified Global Agent
+                  </span>
+                  <h2 className="text-3xl font-bold mb-1">Your Account is Verified</h2>
+                  <div className="flex items-center gap-2 text-green-100 text-sm">
+                    <CheckCircle className="w-4 h-4" /> This badge is displayed on your public travel website.
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
+
+            {kyc.status === 'pending' && (
+              <div className="bg-gradient-to-r from-amber-600 to-orange-600 rounded-2xl shadow-lg p-6 sm:p-8 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-semibold backdrop-blur-md mb-4 border border-white/20">
+                    <Clock className="w-3.5 h-3.5" /> Under Review
+                  </span>
+                  <h2 className="text-3xl font-bold mb-1">KYC Under Verification</h2>
+                  <div className="flex items-center gap-2 text-amber-100 text-sm">
+                    <Clock className="w-4 h-4" /> Your documents are currently being reviewed by the SuperAdmin team.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {kyc.status === 'rejected' && (
+              <div className="bg-gradient-to-r from-rose-600 to-red-600 rounded-2xl shadow-lg p-6 sm:p-8 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-semibold backdrop-blur-md mb-4 border border-white/20">
+                    <AlertCircle className="w-3.5 h-3.5" /> Action Required
+                  </span>
+                  <h2 className="text-3xl font-bold mb-1">KYC Verification Rejected</h2>
+                  <div className="flex items-center gap-2 text-red-100 text-sm mt-1">
+                    <span>Reason: <strong>{kyc.rejectedReason || 'Submitted documents were invalid or unreadable.'}</strong></span>
+                  </div>
+                  <p className="text-xs text-red-100 mt-2">Please upload updated documents below and click &quot;Submit for Verification&quot; again.</p>
+                </div>
+              </div>
+            )}
+
+            {(!kyc.status || kyc.status === 'not_submitted') && (
+              <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl shadow-lg p-6 sm:p-8 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 rounded-full text-xs font-semibold backdrop-blur-md mb-4 border border-white/20">
+                    <Shield className="w-3.5 h-3.5" /> Verification Pending
+                  </span>
+                  <h2 className="text-3xl font-bold mb-1">Verify Your Agency</h2>
+                  <div className="flex items-center gap-2 text-blue-100 text-sm">
+                    <span>Upload your GST, PAN, or Aadhaar to get the &quot;Verified Global Agent&quot; badge.</span>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Document Status */}
               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-gray-100">
-                  <h3 className="text-lg font-semibold text-gray-900">Verified Documents</h3>
-                  <p className="text-xs text-gray-500 mt-1">Documents verified by the Orbitle Team</p>
+                  <h3 className="text-lg font-semibold text-gray-900">Your Documents</h3>
+                  <p className="text-xs text-gray-500 mt-1">Status of uploaded business and identity documents</p>
                 </div>
                 <div className="p-6 space-y-4">
                   {[
-                    { name: 'Business Registration / GST', verified: true, date: 'Oct 12, 2025' },
-                    { name: 'Director PAN / Aadhaar', verified: true, date: 'Oct 12, 2025' },
-                    { name: 'IATA / Travel Affiliation Certificate', verified: true, date: 'Oct 14, 2025' },
-                  ].map((doc, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-                      <div className="flex items-center gap-3 w-full">
-                        <div className="w-10 h-10 rounded-lg bg-green-100 text-green-600 flex items-center justify-center flex-shrink-0">
-                          <FileText className="w-5 h-5" />
+                    { label: 'Business Registration / GST', doc: kyc.gst },
+                    { label: 'Director PAN Card', doc: kyc.pan },
+                    { label: 'Director Aadhaar Card', doc: kyc.aadhar },
+                    { label: 'Business Proof / Certificate', doc: kyc.business },
+                  ].map((item, idx) => {
+                    const isUploaded = !!item.doc?.url;
+                    const apiBase = 'http://localhost:5000';
+                    const fullUrl = item.doc?.url ? (item.doc.url.startsWith('http') ? item.doc.url : `${apiBase}${item.doc.url}`) : '#';
+
+                    return (
+                      <div key={idx} className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
+                        <div className="flex items-center gap-3 w-full">
+                          <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                            isUploaded ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'
+                          }`}>
+                            <FileText className="w-5 h-5" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-gray-900 text-sm truncate">{item.label}</p>
+                            <p className="text-xs text-gray-500 mt-0.5 truncate">
+                              {isUploaded ? (item.doc.fileName || 'Uploaded') : 'Not uploaded yet'}
+                            </p>
+                          </div>
+                          {isUploaded ? (
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <a
+                                href={fullUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 bg-blue-50 px-2 py-1 rounded-lg"
+                              >
+                                View <ExternalLink className="w-3 h-3" />
+                              </a>
+                              <CheckCircle className="w-5 h-5 text-green-500" />
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-400 flex-shrink-0">Required</span>
+                          )}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-gray-900 text-sm truncate">{doc.name}</p>
-                          <p className="text-xs text-gray-500 mt-0.5">Verified on {doc.date}</p>
-                        </div>
-                        <CheckCircle className="w-5 h-5 text-green-500 flex-shrink-0" />
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* KYC Update */}
+              {/* KYC Update Form */}
               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-gray-100">
-                  <h3 className="text-lg font-semibold text-gray-900">Update KYC</h3>
-                  <p className="text-xs text-gray-500 mt-1">Upload new documents if they expire</p>
+                  <h3 className="text-lg font-semibold text-gray-900">Upload KYC Documents</h3>
+                  <p className="text-xs text-gray-500 mt-1">Upload PDF, JPG, or PNG files (max 10MB)</p>
                 </div>
                 <div className="p-6">
-                  <label className="flex flex-col items-center justify-center gap-3 w-full h-48 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer hover:border-blue-300 hover:bg-blue-50/50 transition-colors">
-                    <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center">
-                      <UploadCloud className="w-6 h-6" />
-                    </div>
-                    <div className="text-center">
-                      <span className="text-sm font-semibold text-gray-900">Click to upload</span>
-                      <span className="text-sm text-gray-500"> or drag and drop</span>
-                      <p className="text-xs text-gray-400 mt-1">PDF, JPG or PNG (max. 10MB)</p>
-                    </div>
-                    <input type="file" className="hidden" />
-                  </label>
-
-                  <div className="mt-6 space-y-3">
-                    <label className="block text-sm font-semibold text-gray-700">Document Type</label>
-                    <Select>
-                      <SelectTrigger className="w-full h-[52px] bg-gray-50 border-gray-200 rounded-xl text-sm px-4">
+                  {/* Select Document Type */}
+                  <div className="mb-4 space-y-2">
+                    <label className="block text-sm font-semibold text-gray-700">Document Type to Upload</label>
+                    <Select value={selectedDocType} onValueChange={(val) => setSelectedDocType(val)}>
+                      <SelectTrigger className="w-full h-[48px] bg-gray-50 border-gray-200 rounded-xl text-sm px-4">
                         <SelectValue placeholder="Select document type..." />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="gst">Business Registration / GST</SelectItem>
-                        <SelectItem value="pan">Director PAN / Aadhaar</SelectItem>
-                        <SelectItem value="affiliate">Other Affiliate Certificate</SelectItem>
+                        <SelectItem value="pan">Director PAN Card</SelectItem>
+                        <SelectItem value="aadhar">Director Aadhaar Card</SelectItem>
+                        <SelectItem value="business">Business Proof / Affiliation</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
-                  
-                  <button className="w-full mt-6 px-4 py-3 bg-blue-600 text-white font-medium rounded-xl hover:bg-blue-700 transition-colors">
-                    Submit for Verification
+
+                  {/* Upload Dropzone */}
+                  <label className="flex flex-col items-center justify-center gap-3 w-full h-44 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50/50 transition-colors relative">
+                    <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center">
+                      {isUploadingKyc ? <Loader2 className="w-6 h-6 animate-spin" /> : <UploadCloud className="w-6 h-6" />}
+                    </div>
+                    <div className="text-center px-4">
+                      <span className="text-sm font-semibold text-gray-900">
+                        {isUploadingKyc ? 'Uploading document...' : 'Click to select & upload file'}
+                      </span>
+                      <p className="text-xs text-gray-400 mt-1">PDF, JPG or PNG (max. 10MB)</p>
+                    </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,image/png,image/jpeg,image/webp"
+                      onChange={handleKycFileUpload}
+                      disabled={isUploadingKyc}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {/* Submit Button */}
+                  <button
+                    onClick={handleKycSubmit}
+                    disabled={isSubmittingKyc || kyc.status === 'approved' || kyc.status === 'pending'}
+                    className={`w-full mt-5 px-4 py-3 text-white font-medium rounded-xl flex items-center justify-center gap-2 transition-colors ${
+                      kyc.status === 'approved'
+                        ? 'bg-green-600 cursor-not-allowed opacity-90'
+                        : kyc.status === 'pending'
+                        ? 'bg-amber-600 cursor-not-allowed opacity-90'
+                        : 'bg-blue-600 hover:bg-blue-700'
+                    }`}
+                  >
+                    {isSubmittingKyc ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        Submitting for Verification...
+                      </>
+                    ) : kyc.status === 'approved' ? (
+                      <>
+                        <CheckCircle className="w-5 h-5" />
+                        Account Verified
+                      </>
+                    ) : kyc.status === 'pending' ? (
+                      <>
+                        <Clock className="w-5 h-5" />
+                        Submitted & Under Review
+                      </>
+                    ) : (
+                      'Submit for Verification'
+                    )}
                   </button>
                 </div>
               </div>

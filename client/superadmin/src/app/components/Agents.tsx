@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
-import { Search, LogIn, Loader2 } from "lucide-react";
+import { Search, LogIn, Loader2, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
 import { saFetch } from "../api";
 
 export interface Agent {
@@ -71,7 +72,8 @@ export function Agents() {
   };
 
   const handleLoginAsAgent = (subdomain: string) => {
-    alert(`Logging in as agent: ${subdomain}\n\nThis would typically open a new window with admin access to the agent's dashboard for error resolution.`);
+    toast.success(`Launching agent dashboard for ${subdomain}...`);
+    window.open("http://localhost:5173/dashboard", "_blank");
   };
 
   return (

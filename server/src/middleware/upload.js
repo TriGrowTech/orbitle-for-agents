@@ -32,6 +32,42 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
+// KYC Document Storage & Filter
+import fs from 'fs';
+const kycDir = 'uploads/kyc';
+if (!fs.existsSync(kycDir)) {
+  fs.mkdirSync(kycDir, { recursive: true });
+}
+
+const kycStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, kycDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const agentId = req.agent ? req.agent.id : 'agent';
+    cb(null, agentId + '-kyc-' + uniqueSuffix + path.extname(file.originalname));
+  }
+});
+
+const kycFileFilter = (req, file, cb) => {
+  const allowedFileTypes = /jpeg|jpg|png|webp|pdf/;
+  const extname = allowedFileTypes.test(path.extname(file.originalname).toLowerCase());
+  const isPdfOrImage = file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf';
+
+  if (extname && isPdfOrImage) {
+    return cb(null, true);
+  } else {
+    cb(new Error('Only image files (JPG, PNG, WEBP) and PDF files are allowed for KYC!'), false);
+  }
+};
+
+export const uploadKYCDocument = multer({
+  storage: kycStorage,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB max
+  fileFilter: kycFileFilter
+});
+
 export const uploadLogo = multer({
   storage: logoStorage,
   limits: { fileSize: 2 * 1024 * 1024 },

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { saFetch } from "../api";
+import { Modal } from "./Modal";
 
 interface Ticket {
   _id: string;
@@ -38,12 +39,34 @@ interface CallRequest {
   reason: string;
   phone: string;
   preferredTime: string;
+  preferredDate?: string;
+  timeSlot?: string;
+  notes?: string;
   status: "pending" | "scheduled" | "completed";
   createdAt: string;
 }
 
+const TIME_SLOTS = [
+  "09:00 AM - 09:30 AM",
+  "09:30 AM - 10:00 AM",
+  "10:00 AM - 10:30 AM",
+  "10:30 AM - 11:00 AM",
+  "11:00 AM - 11:30 AM",
+  "11:30 AM - 12:00 PM",
+  "12:00 PM - 12:30 PM",
+  "02:00 PM - 02:30 PM",
+  "02:30 PM - 03:00 PM",
+  "03:00 PM - 03:30 PM",
+  "03:30 PM - 04:00 PM",
+  "04:00 PM - 04:30 PM",
+  "04:30 PM - 05:00 PM",
+  "05:00 PM - 05:30 PM",
+  "05:30 PM - 06:00 PM",
+  "06:00 PM - 06:30 PM"
+];
+
 export function Support() {
-  const [activeTab, setActiveTab] = useState("tickets");
+  const [activeTab, setActiveTab] = useState<"tickets" | "calls">("tickets");
   const [activeFilter, setActiveFilter] = useState("all");
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [callRequests, setCallRequests] = useState<CallRequest[]>([]);
@@ -55,27 +78,49 @@ export function Support() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  // Scheduling Modal State
+  const [schedulingCall, setSchedulingCall] = useState<CallRequest | null>(null);
+  const [scheduleDate, setScheduleDate] = useState("");
+  const [scheduleTime, setScheduleTime] = useState(TIME_SLOTS[2]);
+  const [scheduleNotes, setScheduleNotes] = useState("");
+  const [scheduleSubmitting, setScheduleSubmitting] = useState(false);
+
   // Load tickets / calls on mount & when filter/tab changes
   useEffect(() => {
     if (activeTab === "tickets") {
-      loadTickets();
+      loadTickets(false);
     } else {
-      loadCallRequests();
+      loadCallRequests(false);
     }
   }, [activeTab, activeFilter]);
 
   // Load ticket details when a ticket is selected
   useEffect(() => {
     if (selectedTicketId) {
-      loadTicketDetail(selectedTicketId);
+      loadTicketDetail(selectedTicketId, false);
     } else {
       setSelectedTicket(null);
     }
   }, [selectedTicketId]);
 
-  async function loadTickets() {
-    setLoading(true);
-    setError("");
+  // Background silent polling (every 3.5s) for live updates without page reload
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (activeTab === "tickets") {
+        loadTickets(true);
+        if (selectedTicketId) {
+          loadTicketDetail(selectedTicketId, true);
+        }
+      } else {
+        loadCallRequests(true);
+      }
+    }, 3500);
+
+    return () => clearInterval(interval);
+  }, [activeTab, activeFilter, selectedTicketId]);
+
+  async function loadTickets(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const statusParam = activeFilter === "all" ? "" : `?status=${activeFilter}`;
       const res = await saFetch(`/api/sa/support${statusParam}`);
@@ -83,39 +128,37 @@ export function Support() {
         setTickets(res.data);
       }
     } catch (err: any) {
-      setError(err.message || "Failed to load support tickets");
+      if (!silent) setError(err.message || "Failed to load support tickets");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
-  async function loadCallRequests() {
-    setLoading(true);
-    setError("");
+  async function loadCallRequests(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const res = await saFetch("/api/sa/support/calls");
       if (res.success) {
         setCallRequests(res.data);
       }
     } catch (err: any) {
-      setError(err.message || "Failed to load call requests");
+      if (!silent) setError(err.message || "Failed to load call requests");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
-  async function loadTicketDetail(id: string) {
-    setDetailLoading(true);
-    setError("");
+  async function loadTicketDetail(id: string, silent = false) {
+    if (!silent) setDetailLoading(true);
     try {
       const res = await saFetch(`/api/sa/support/${id}`);
       if (res.success) {
         setSelectedTicket(res.data);
       }
     } catch (err: any) {
-      setError(err.message || "Failed to load ticket details");
+      if (!silent) setError(err.message || "Failed to load ticket details");
     } finally {
-      setDetailLoading(false);
+      if (!silent) setDetailLoading(false);
     }
   }
 
@@ -132,8 +175,8 @@ export function Support() {
       });
       if (res.success) {
         setReplyMessage("");
-        setSelectedTicket(res.data); // update detail view with new reply
-        loadTickets(); // refresh list in background
+        setSelectedTicket(res.data);
+        loadTickets(true);
       }
     } catch (err: any) {
       setError(err.message || "Failed to send reply");
@@ -153,12 +196,54 @@ export function Support() {
       });
       if (res.success) {
         setSelectedTicket(res.data);
-        loadTickets();
+        loadTickets(true);
       }
     } catch (err: any) {
       setError(err.message || "Failed to resolve ticket");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openScheduleModal = (request: CallRequest) => {
+    setSchedulingCall(request);
+    const todayStr = new Date().toISOString().split("T")[0];
+    if (request.preferredDate) {
+      const d = new Date(request.preferredDate);
+      setScheduleDate(isNaN(d.getTime()) ? todayStr : d.toISOString().split("T")[0]);
+    } else {
+      setScheduleDate(todayStr);
+    }
+    setScheduleTime(request.timeSlot || request.preferredTime || TIME_SLOTS[2]);
+    setScheduleNotes(request.notes || "");
+  };
+
+  const handleConfirmScheduleCall = async () => {
+    if (!schedulingCall || !scheduleDate) return;
+
+    setScheduleSubmitting(true);
+    setError("");
+    try {
+      const res = await saFetch(`/api/sa/support/calls/${schedulingCall._id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          status: "scheduled",
+          preferredDate: scheduleDate,
+          timeSlot: scheduleTime,
+          notes: scheduleNotes.trim(),
+        }),
+      });
+
+      if (res.success) {
+        setSchedulingCall(null);
+        await loadCallRequests(true);
+      } else {
+        setError(res.message || "Failed to schedule call");
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to schedule call");
+    } finally {
+      setScheduleSubmitting(false);
     }
   };
 
@@ -170,7 +255,7 @@ export function Support() {
         body: JSON.stringify({ status: newStatus }),
       });
       if (res.success) {
-        loadCallRequests();
+        loadCallRequests(true);
       }
     } catch (err: any) {
       setError(err.message || "Failed to update call status");
@@ -225,14 +310,16 @@ export function Support() {
       </div>
 
       {error && (
-        <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-lg text-sm border border-red-100">
-          {error}
+        <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-lg text-sm border border-red-100 flex items-center justify-between">
+          <span>{error}</span>
+          <button onClick={() => setError("")} className="text-red-500 hover:text-red-700 text-xs font-semibold ml-2">✕</button>
         </div>
       )}
 
+      {/* Requested Calls View */}
       {activeTab === "calls" ? (
         <div className="bg-white border border-[#e2e8f0] rounded-lg overflow-hidden">
-          {loading ? (
+          {loading && callRequests.length === 0 ? (
             <div className="text-center py-8 text-gray-500">Loading call requests...</div>
           ) : callRequests.length === 0 ? (
             <div className="text-center py-8 text-gray-500">No call requests found.</div>
@@ -254,16 +341,34 @@ export function Support() {
                     <tr key={request._id} className={idx % 2 === 1 ? 'bg-[#f0f4fa]' : ''}>
                       <td className="px-4 py-3">
                         <div className="text-[#1e293b]" style={{ fontSize: '14px', fontWeight: 500 }}>
-                          {request.agentId?.name || "Unknown Agent"}
+                          {request.agentId?.businessName || request.agentId?.name || "Unknown Agent"}
                         </div>
                         <div className="text-[#64748b]" style={{ fontSize: '12px' }}>
                           {request.agentId?.email || ""}
-                          {request.agentId?.businessName ? ` (${request.agentId.businessName})` : ""}
+                          {request.agentId?.businessName && request.agentId.businessName !== request.agentId?.name ? ` (${request.agentId.name})` : ""}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-[#64748b]" style={{ fontSize: '13px' }}>{request.phone}</td>
-                      <td className="px-4 py-3 text-[#64748b]" style={{ fontSize: '13px' }}>{request.reason}</td>
-                      <td className="px-4 py-3 text-[#64748b]" style={{ fontSize: '13px' }}>{request.preferredTime}</td>
+                      <td className="px-4 py-3 text-[#64748b]" style={{ fontSize: '13px' }}>{request.phone || "—"}</td>
+                      <td className="px-4 py-3 text-[#64748b]" style={{ fontSize: '13px' }}>{request.reason || "General Consultation"}</td>
+                      <td className="px-4 py-3 text-[#64748b]" style={{ fontSize: '13px' }}>
+                        {request.status === "scheduled" || request.status === "completed" ? (
+                          <div>
+                            {request.preferredDate && (
+                              <div className="text-[#1e40af] font-semibold text-xs">
+                                {new Date(request.preferredDate).toLocaleDateString()}
+                              </div>
+                            )}
+                            <div>{request.timeSlot || request.preferredTime}</div>
+                            {request.notes && (
+                              <div className="text-[11px] text-blue-600 truncate max-w-[180px]" title={request.notes}>
+                                {request.notes}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          request.preferredTime || "—"
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <span className={`inline-block px-2.5 py-1 rounded-full ${
                           request.status === 'pending' ? 'bg-[#fef3c7] text-[#92400e]' :
@@ -277,7 +382,7 @@ export function Support() {
                         <div className="flex gap-2">
                           {request.status === 'pending' && (
                             <button
-                              onClick={() => handleUpdateCallStatus(request._id, "scheduled")}
+                              onClick={() => openScheduleModal(request)}
                               className="px-3 py-1.5 bg-[#2563eb] text-white rounded hover:bg-[#1d4ed8] transition-colors"
                               style={{ fontSize: '13px' }}
                             >
@@ -285,13 +390,25 @@ export function Support() {
                             </button>
                           )}
                           {request.status === 'scheduled' && (
-                            <button
-                              onClick={() => handleUpdateCallStatus(request._id, "completed")}
-                              className="px-3 py-1.5 bg-[#16a34a] text-white rounded hover:bg-[#15803d] transition-colors"
-                              style={{ fontSize: '13px' }}
-                            >
-                              Mark Complete
-                            </button>
+                            <>
+                              <button
+                                onClick={() => openScheduleModal(request)}
+                                className="px-2.5 py-1.5 border border-[#2563eb] text-[#2563eb] rounded hover:bg-blue-50 transition-colors"
+                                style={{ fontSize: '13px' }}
+                              >
+                                Reschedule
+                              </button>
+                              <button
+                                onClick={() => handleUpdateCallStatus(request._id, "completed")}
+                                className="px-3 py-1.5 bg-[#16a34a] text-white rounded hover:bg-[#15803d] transition-colors"
+                                style={{ fontSize: '13px' }}
+                              >
+                                Mark Complete
+                              </button>
+                            </>
+                          )}
+                          {request.status === 'completed' && (
+                            <span className="text-[#065f46] text-xs font-medium">Completed</span>
                           )}
                         </div>
                       </td>
@@ -326,7 +443,7 @@ export function Support() {
 
           {/* Tickets Table */}
           <div className="bg-white border border-[#e2e8f0] rounded-lg overflow-hidden">
-            {loading ? (
+            {loading && tickets.length === 0 ? (
               <div className="text-center py-8 text-gray-500">Loading tickets...</div>
             ) : tickets.length === 0 ? (
               <div className="text-center py-8 text-gray-500">No tickets found.</div>
@@ -347,8 +464,11 @@ export function Support() {
                     {tickets.map((ticket, idx) => (
                       <tr key={ticket._id} className={idx % 2 === 1 ? 'bg-[#f0f4fa]' : ''}>
                         <td className="px-4 py-3 text-[#1e293b]" style={{ fontSize: '14px', fontWeight: 500 }}>
-                          {ticket.agentId?.name || "Unknown Agent"}
-                          {ticket.agentId?.businessName ? ` (${ticket.agentId.businessName})` : ""}
+                          <div>{ticket.agentId?.businessName || ticket.agentId?.name || "Unknown Agent"}</div>
+                          <div className="text-[#64748b]" style={{ fontSize: '12px' }}>
+                            {ticket.agentId?.email || ""}
+                            {ticket.agentId?.businessName && ticket.agentId.businessName !== ticket.agentId?.name ? ` (${ticket.agentId.name})` : ""}
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-[#64748b] whitespace-nowrap" style={{ fontSize: '13px' }}>
                           {getTopicLabel(ticket.type)}
@@ -390,12 +510,12 @@ export function Support() {
             <button
               onClick={() => setSelectedTicketId(null)}
               className="text-[#2563eb] hover:text-[#1d4ed8] mb-4 flex items-center gap-1"
-              style={{ fontSize: '14px' }}
+              style={{ fontSize: '14px', fontWeight: 500 }}
             >
               ← Back to Tickets
             </button>
             
-            {detailLoading ? (
+            {detailLoading && !selectedTicket ? (
               <div className="text-gray-500">Loading ticket details...</div>
             ) : !selectedTicket ? (
               <div className="text-red-500">Ticket not found or failed to load.</div>
@@ -404,8 +524,8 @@ export function Support() {
                 <h2 className="text-[#1e293b] mb-2" style={{ fontSize: '20px', fontWeight: 600 }}>{selectedTicket.subject}</h2>
                 <div className="flex items-center gap-4 flex-wrap">
                   <span className="text-[#64748b]" style={{ fontSize: '14px' }}>
-                    Agent: <strong className="text-gray-900">{selectedTicket.agentId?.name}</strong> 
-                    {selectedTicket.agentId?.businessName ? ` (${selectedTicket.agentId.businessName})` : ""}
+                    Agent: <strong className="text-gray-900">{selectedTicket.agentId?.businessName || selectedTicket.agentId?.name}</strong> 
+                    {selectedTicket.agentId?.businessName && selectedTicket.agentId.businessName !== selectedTicket.agentId?.name ? ` (${selectedTicket.agentId.name})` : ""}
                   </span>
                   <span className="text-gray-300">|</span>
                   <span className="text-[#64748b]" style={{ fontSize: '14px' }}>
@@ -440,7 +560,6 @@ export function Support() {
             <>
               {/* Message & Replies Conversation Thread */}
               <div className="p-6 border-b border-[#e2e8f0] bg-gray-50/50 max-h-[450px] overflow-y-auto space-y-4">
-                
                 {/* Agent Original Message */}
                 <div className="flex items-start gap-3 max-w-[85%]">
                   <div className="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center font-bold text-orange-700 text-xs shrink-0">
@@ -448,7 +567,7 @@ export function Support() {
                   </div>
                   <div className="bg-white border border-[#e2e8f0] rounded-2xl rounded-tl-none p-4 shadow-sm">
                     <p className="text-xs text-gray-500 mb-1 font-semibold">
-                      {selectedTicket.agentId?.name || "Agent"} (Original Message)
+                      {selectedTicket.agentId?.businessName || selectedTicket.agentId?.name || "Agent"} (Original Message)
                     </p>
                     <p className="text-[#1e293b]" style={{ fontSize: '14px', lineHeight: 1.6 }}>
                       {selectedTicket.message}
@@ -456,7 +575,7 @@ export function Support() {
                   </div>
                 </div>
 
-                {/* Replies */}
+                {/* Conversation Replies */}
                 {selectedTicket.replies && selectedTicket.replies.map((reply) => {
                   const isSA = reply.from === "superadmin";
                   return (
@@ -471,15 +590,15 @@ export function Support() {
                       </div>
                       <div className={`p-4 shadow-sm border rounded-2xl ${
                         isSA 
-                          ? "bg-blue-600 text-white border-blue-700 rounded-tr-none" 
+                          ? "bg-[#2563eb] text-white border-blue-600 rounded-tr-none" 
                           : "bg-white text-[#1e293b] border-[#e2e8f0] rounded-tl-none"
                       }`}>
                         <p className={`text-[10px] mb-1 font-semibold ${isSA ? "text-blue-100" : "text-gray-500"}`}>
-                          {isSA ? "SuperAdmin" : (selectedTicket.agentId?.name || "Agent")}
+                          {isSA ? "SuperAdmin" : (selectedTicket.agentId?.businessName || selectedTicket.agentId?.name || "Agent")}
                         </p>
                         <p style={{ fontSize: '14px', lineHeight: 1.6 }}>{reply.message}</p>
                         <p className={`text-[9px] mt-1 text-right ${isSA ? "text-blue-200" : "text-gray-400"}`}>
-                          {new Date(reply.createdAt).toLocaleTimeString()}
+                          {new Date(reply.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </p>
                       </div>
                     </div>
@@ -529,6 +648,100 @@ export function Support() {
             </>
           )}
         </div>
+      )}
+
+      {/* Schedule Call Modal */}
+      {schedulingCall && (
+        <Modal
+          isOpen={!!schedulingCall}
+          onClose={() => setSchedulingCall(null)}
+          title="Schedule Call with Agent"
+          size="md"
+        >
+          <div className="space-y-4">
+            <div className="p-3 bg-[#f0f4fa] rounded-lg border border-[#e2e8f0]">
+              <div className="text-[#1e293b]" style={{ fontSize: '14px', fontWeight: 600 }}>
+                {schedulingCall.agentId?.businessName || schedulingCall.agentId?.name || "Agent"}
+              </div>
+              <div className="text-[#64748b] text-xs mt-0.5">
+                Email: {schedulingCall.agentId?.email || "—"} | Phone: {schedulingCall.phone || "—"}
+              </div>
+              <div className="text-[#64748b] text-xs mt-1">
+                Reason: <span className="text-[#1e293b]">{schedulingCall.reason || "General Consultation"}</span>
+              </div>
+              {schedulingCall.preferredTime && (
+                <div className="text-[#64748b] text-xs mt-0.5">
+                  Requested Slot: <span className="text-[#2563eb] font-medium">{schedulingCall.preferredTime}</span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[#1e293b] mb-1.5" style={{ fontSize: '14px', fontWeight: 500 }}>
+                Call Date
+              </label>
+              <input
+                type="date"
+                value={scheduleDate}
+                min={new Date().toISOString().split("T")[0]}
+                onChange={(e) => setScheduleDate(e.target.value)}
+                className="w-full px-4 py-2.5 border border-[#e2e8f0] rounded-lg focus:outline-none focus:border-[#2563eb]"
+                style={{ fontSize: '14px' }}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-[#1e293b] mb-1.5" style={{ fontSize: '14px', fontWeight: 500 }}>
+                Time Slot
+              </label>
+              <select
+                value={scheduleTime}
+                onChange={(e) => setScheduleTime(e.target.value)}
+                className="w-full px-4 py-2.5 border border-[#e2e8f0] rounded-lg focus:outline-none focus:border-[#2563eb]"
+                style={{ fontSize: '14px' }}
+              >
+                {TIME_SLOTS.map((slot) => (
+                  <option key={slot} value={slot}>
+                    {slot}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[#1e293b] mb-1.5" style={{ fontSize: '14px', fontWeight: 500 }}>
+                Meeting Link / Notes (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. https://meet.google.com/xyz-abcd-efg or discuss plan"
+                value={scheduleNotes}
+                onChange={(e) => setScheduleNotes(e.target.value)}
+                className="w-full px-4 py-2.5 border border-[#e2e8f0] rounded-lg focus:outline-none focus:border-[#2563eb]"
+                style={{ fontSize: '14px' }}
+              />
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                onClick={handleConfirmScheduleCall}
+                disabled={scheduleSubmitting || !scheduleDate}
+                className="flex-1 px-4 py-2.5 bg-[#2563eb] text-white rounded-lg hover:bg-[#1d4ed8] disabled:bg-gray-400 transition-colors"
+                style={{ fontSize: '14px', fontWeight: 500 }}
+              >
+                {scheduleSubmitting ? "Scheduling..." : "Confirm Schedule"}
+              </button>
+              <button
+                onClick={() => setSchedulingCall(null)}
+                className="flex-1 px-4 py-2.5 border border-[#e2e8f0] text-[#64748b] rounded-lg hover:bg-[#f0f4fa] transition-colors"
+                style={{ fontSize: '14px', fontWeight: 500 }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

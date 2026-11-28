@@ -126,6 +126,49 @@ export function Leads() {
     return matchesSearch && matchesStatus && matchesSource;
   });
 
+  // ── CSV Export ─────────────────────────────────────────────────────────────
+  const handleExportCSV = () => {
+    if (!filteredLeads || filteredLeads.length === 0) {
+      alert('No leads available to export.');
+      return;
+    }
+
+    const headers = ['ID', 'Name', 'Phone', 'Email', 'Destination', 'Package', 'Source', 'Status', 'Deal Value (INR)', 'Travel Date'];
+    const rows = filteredLeads.map(lead => {
+      const pkg = lead.source === 'Package Page' ? (lead as PackageLead).packageName : '';
+      const status = leadStatuses[lead.id] || 'pending';
+      const deal = dealValues[lead.id] || 0;
+      const travelDate = (lead as any).travelDate || (lead as any).date || '';
+
+      const clean = (val: any) => `"${String(val || '').replace(/"/g, '""')}"`;
+
+      return [
+        clean(lead.id),
+        clean(lead.name),
+        clean(lead.phone),
+        clean(lead.email || ''),
+        clean(lead.destination),
+        clean(pkg),
+        clean(lead.source),
+        clean(status),
+        clean(deal),
+        clean(travelDate),
+      ].join(',');
+    });
+
+    const csvContent = [headers.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStr = new Date().toISOString().split('T')[0];
+    link.setAttribute('href', url);
+    link.setAttribute('download', `orbitle_leads_${dateStr}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   // Shared props passed to every card — defined once here, not repeated per card
   const sharedCardProps = {
     highlightedId,
@@ -155,7 +198,10 @@ export function Leads() {
           <p className="text-gray-500 text-sm mt-1">Track and manage customer enquiries</p>
         </div>
         <div className="flex items-center gap-2">
-          <button className="px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50 transition-all flex items-center gap-2 text-sm font-medium shadow-sm">
+          <button
+            onClick={handleExportCSV}
+            className="px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50 transition-all flex items-center gap-2 text-sm font-medium shadow-sm"
+          >
             <Download className="w-4 h-4" /> Export CSV
           </button>
           <button

@@ -4,7 +4,8 @@ import {
     getAgentNotifications,
     getUnreadCount,
     markAsRead,
-    markAllAsRead
+    markAllAsRead,
+    clearAllNotifications
 } from '../controllers/notificationController.js';
 
 const router = express.Router();
@@ -14,5 +15,6 @@ router.get('/', isAuthenticated, getAgentNotifications);
 router.get('/unread-count', isAuthenticated, getUnreadCount);
 router.patch('/:id/read', isAuthenticated, markAsRead);
 router.patch('/read-all', isAuthenticated, markAllAsRead);
+router.delete('/clear-all', isAuthenticated, clearAllNotifications);
 
 export default router;

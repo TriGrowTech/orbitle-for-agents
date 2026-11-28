@@ -4,6 +4,7 @@ import { Menu, Crown, Bell } from 'lucide-react';
 import { NotificationsDropdown } from './NotificationsDropdown';
 import { UserDropdown } from './UserDropdown';
 import { useGetUnreadCountQuery } from '../../../api/notificationApi';
+import { useGetMeQuery } from '../../../api/authApi';
 import { useSocket } from '../../../hooks/useSocket';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../../store';
@@ -19,6 +20,38 @@ export function Topbar({ onOpenSidebar }: TopbarProps) {
   const { isAuthenticated } = useSelector((state: RootState) => state.auth);
   const { data: unreadData } = useGetUnreadCountQuery(undefined, { pollingInterval: 60000 });
   const unreadCount = unreadData?.count ?? 0;
+
+  // Real Agent Data for dynamic Plan Badge
+  const { data: meData } = useGetMeQuery();
+  const agent = meData?.agent;
+
+  const planType = agent?.planType || 'trial';
+  const isTrial = planType === 'trial';
+  const isPlanExpired = agent?.planExpiredAt ? new Date(agent.planExpiredAt) < new Date() : false;
+  const trialEndsAt = agent?.trialEndsAt ? new Date(agent.trialEndsAt).getTime() : 0;
+  const trialDaysLeft = Math.max(0, Math.ceil((trialEndsAt - Date.now()) / (1000 * 60 * 60 * 24)));
+  const isExpired = isPlanExpired || (isTrial && trialEndsAt > 0 && trialEndsAt < Date.now());
+
+  const planLabels: Record<string, string> = {
+    trial: 'Free Trial',
+    monthly: 'Monthly Plan',
+    '6_months': '6 Months Plan',
+    yearly: 'Yearly Plan',
+    lifetime: 'Lifetime Access',
+  };
+
+  const planName = planLabels[planType] || 'Free Trial';
+  const planStatus = isExpired
+    ? 'Expired'
+    : isTrial
+    ? `${trialDaysLeft}d Left`
+    : 'Active';
+
+  const planGradient = isExpired
+    ? 'from-red-600 to-orange-600 shadow-red-500/20'
+    : isTrial
+    ? 'from-blue-600 to-indigo-600 shadow-blue-500/20'
+    : 'from-purple-600 to-pink-600 shadow-purple-500/30';
 
   // Connect to Socket.io for real-time notification updates
   useSocket(isAuthenticated);
@@ -38,17 +71,18 @@ export function Topbar({ onOpenSidebar }: TopbarProps) {
             {/* Current Plan Badge */}
             <Link
               to="/pricing"
-              className="hidden md:flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:shadow-lg hover:shadow-purple-500/30 transition-all group"
+              className={`hidden md:flex items-center gap-2 px-3.5 py-1.5 bg-gradient-to-r ${planGradient} text-white rounded-xl hover:shadow-lg transition-all group`}
             >
-              <Crown className="w-4 h-4" />
+              <Crown className="w-4 h-4 flex-shrink-0" />
               <div className="text-left">
-                <p className="text-xs font-semibold leading-tight">Yearly Plan</p>
-                <p className="text-xs opacity-90 leading-tight">Active</p>
+                <p className="text-xs font-semibold leading-tight">{planName}</p>
+                <p className="text-[10px] opacity-90 leading-tight font-medium uppercase tracking-wider">{planStatus}</p>
               </div>
             </Link>
 
             <div className="relative">
               <button 
+                data-bell-btn="true"
                 onClick={() => setNotifOpen(!notifOpen)}
                 className="p-2.5 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-xl transition-colors relative"
               >

@@ -9,7 +9,7 @@ const NotificationSchema = new mongoose.Schema({
     },
     type: {
         type: String,
-        enum: ['offer', 'trial_ending', 'new_lead', 'required_action', 'support_resolution'],
+        enum: ['offer', 'trial_ending', 'new_lead', 'required_action', 'support_resolution', 'payment_approved', 'payment_rejected'],
         required: [true, 'Notification type is required']
     },
     title: {

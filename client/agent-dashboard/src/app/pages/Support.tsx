@@ -49,13 +49,17 @@ export function Support() {
   const [createCallRequest, { isLoading: isScheduling }] = useCreateCallRequestMutation();
   const [replyToTicket, { isLoading: isReplying }] = useReplyToTicketMutation();
 
-  // RTK queries for My Tickets tab
+  // RTK queries for My Tickets tab with real-time polling
   const { data: ticketsData, isLoading: isTicketsLoading } = useGetMyTicketsQuery(undefined, {
     skip: activeTab !== 'my-tickets',
+    pollingInterval: 3000,
   });
   const { data: ticketDetailData, isLoading: isDetailLoading } = useGetTicketDetailQuery(
     selectedTicketId || '',
-    { skip: !selectedTicketId }
+    {
+      skip: !selectedTicketId,
+      pollingInterval: 3000,
+    }
   );
 
   const tickets = ticketsData?.data ?? [];

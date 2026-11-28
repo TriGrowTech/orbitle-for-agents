@@ -1,4 +1,5 @@
 import SiteConfig from '../models/SiteConfig.model.js';
+import Agent from '../models/Agent.model.js';
 
 // GET /api/site-config — Get site config for the authenticated agent
 export const getSiteConfig = async (req, res) => {
@@ -66,6 +67,12 @@ export const updateSiteConfig = async (req, res) => {
         }
 
         await config.save();
+
+        // Sync businessName to Agent profile if companyName is updated
+        if (companyName && companyName.trim()) {
+            await Agent.findByIdAndUpdate(req.agent.id, { businessName: companyName.trim() });
+        }
+
         res.status(200).json({ success: true, data: config });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });

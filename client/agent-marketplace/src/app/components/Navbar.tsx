@@ -29,7 +29,7 @@ export function Navbar() {
   const destRef = useRef<HTMLDivElement>(null);
   const destTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const displayName = isTenantMode && agent ? (agent.businessName || agent.name) : 'TG Travels';
+  const displayName = isTenantMode ? (siteConfig?.companyName || (agent ? (agent.businessName || agent.name) : '')) : 'TG Travels';
   const agentLogoUrl = isTenantMode && agent?.logo && agent.logo !== 'no-photo.jpg'
     ? `${API_BASE}/uploads/${agent.logo}`
     : null;

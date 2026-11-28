@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { TrendingUp, MessageCircle, Package, Users, ArrowUpRight, ArrowDownRight, Clock, Zap, Copy, CheckCircle, Globe, IndianRupee, Lock } from 'lucide-react';
+import { TrendingUp, MessageCircle, Package, Users, ArrowUpRight, ArrowDownRight, Clock, Zap, Copy, CheckCircle, Globe, IndianRupee, Lock, AlertCircle, ArrowRight } from 'lucide-react';
 import { useCRMContext } from '../context/CRMContext';
-import { useGetMeQuery } from '../api/authApi';
+import { useGetMeQuery, useGetMyPaymentsQuery } from '../api/authApi';
 import { useGetPackagesQuery } from '../api/packageApi';
 
 const topPackages = [
@@ -25,6 +25,12 @@ export function Dashboard() {
   const { leadsData, leadStatuses, dealValues } = useCRMContext();
   const { data: userData } = useGetMeQuery();
   const { data: pkgData } = useGetPackagesQuery();
+  const { data: paymentsRes } = useGetMyPaymentsQuery(undefined, {
+    pollingInterval: 5000,
+  });
+  const myPayments = paymentsRes?.data || [];
+  const pendingPayment = myPayments.find((p: any) => p.status === 'pending');
+  const rejectedPayment = myPayments.find((p: any) => p.status === 'rejected');
   const agent = userData?.agent;
   const totalPackages = pkgData?.data?.length || 0;
 
@@ -101,12 +107,19 @@ export function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-1 w-full sm:w-auto">
-            <span className="px-3 text-sm font-medium text-gray-700 truncate min-w-[180px]">
+            <a
+              href={`http://${subdomainLink}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline truncate min-w-[180px] flex items-center gap-1.5"
+              title="Open your live website in a new tab"
+            >
               {subdomainLink}
-            </span>
+              <ArrowUpRight className="w-3.5 h-3.5 flex-shrink-0" />
+            </a>
             <button
               onClick={() => {
-                navigator.clipboard.writeText(subdomainLink);
+                navigator.clipboard.writeText(`http://${subdomainLink}`);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}
@@ -115,6 +128,58 @@ export function Dashboard() {
               {copied ? <><CheckCircle className="w-3.5 h-3.5" /> Copied</> : <><Copy className="w-3.5 h-3.5" /> Copy Link</>}
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Payment Verification Status Banners */}
+      {pendingPayment && (
+        <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-in fade-in duration-200">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 text-amber-700">
+              <Clock className="w-5 h-5 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-amber-900">Payment Verification Under Review</p>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900 uppercase">
+                  Pending
+                </span>
+              </div>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Your payment for plan <span className="font-semibold uppercase">{pendingPayment.planType}</span> (UTR: <code className="font-mono font-bold bg-amber-100 px-1 py-0.2 rounded">{pendingPayment.utrNumber}</code>) is being verified by SuperAdmin.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => navigate('/pricing')}
+            className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors flex-shrink-0 shadow-sm"
+          >
+            <span>View Receipt & Status</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {rejectedPayment && !pendingPayment && (
+        <div className="bg-gradient-to-r from-red-50 to-rose-50 border border-red-300 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-in fade-in duration-200">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0 text-red-600">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-red-900">Payment Verification Rejected</p>
+              <p className="text-xs text-red-700 mt-0.5">
+                SuperAdmin remark: <span className="font-semibold">{rejectedPayment.rejectionReason || 'UTR not verified.'}</span>. Please submit a valid payment proof.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => navigate('/pricing')}
+            className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors flex-shrink-0 shadow-sm"
+          >
+            <span>Re-submit Payment</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
